@@ -1,0 +1,1039 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Recepción de Mercancías - Almacén</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://unpkg.com/@zxing/library@0.18.6/umd/index.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#2563eb',
+                        secondary: '#1e40af',
+                        success: '#10b981',
+                        warning: '#f59e0b',
+                        danger: '#ef4444'
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap');
+        body { font-family: 'Roboto', sans-serif; background-color: #f8fafc; }
+
+        /* --- ESTILOS ORIGINALES DE LA APP --- */
+        .camera-card {
+            background: linear-gradient(180deg, rgba(255,255,255,0.9), rgba(250,250,255,0.9));
+            border-radius: 16px;
+            box-shadow: 0 8px 30px rgba(2,6,23,0.08);
+            overflow: hidden;
+            border: 1px solid rgba(37,99,235,0.08);
+        }
+        .camera-viewport {
+            position: relative;
+            aspect-ratio: 16/9;
+            width: 100%;
+            background: #000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+        .camera-viewport video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+            transform: scaleX(1);
+        }
+        .camera-viewport .frame {
+            position: absolute;
+            width: 85%;
+            height: 70%;
+            border-radius: 12px;
+            box-shadow: 0 0 0 3px rgba(37,99,235,0.08) inset;
+            border: 2px dashed rgba(255,255,255,0.12);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            outline: 2px solid rgba(37,99,235,0.06);
+        }
+        .scanner-line {
+            position: absolute;
+            width: 60%;
+            height: 3px;
+            background: linear-gradient(90deg, rgba(37,99,235,0), rgba(37,99,235,0.95), rgba(37,99,235,0));
+            animation: scan 1.8s infinite linear;
+            border-radius: 2px;
+            box-shadow: 0 0 18px rgba(37,99,235,0.6);
+        }
+        @keyframes scan {
+            0% { transform: translateY(-45%); opacity: 0.2; }
+            50% { opacity: 1; }
+            100% { transform: translateY(45%); opacity: 0.2; }
+        }
+        #notification { transition: transform 300ms ease, opacity 300ms ease; }
+        #notification.hidden { transform: translateX(120%); opacity: 0; }
+        table td, table th { vertical-align: middle; }
+        @media (min-width: 768px) {
+            .camera-controls { justify-content: flex-start; }
+        }
+        .hint-file {
+            background: #fff7ed;
+            border-left: 4px solid #f59e0b;
+            padding: .5rem 1rem;
+            border-radius: .5rem;
+            font-size: .9rem;
+            display: none;
+            margin-bottom: 1rem;
+        }
+        .hint-file.visible { display: block; }
+
+        /* --- ESTILOS DEL CHATBOT (REDISEÑADO A AZUL) --- */
+        #chatbot-container {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 9999;
+        }
+        #chatbot-toggle {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            /* Cambio a gradiente Azul para coincidir con Primary/Secondary */
+            background: linear-gradient(135deg, #2563eb 0%, #1e40af 100%);
+            border: none;
+            color: white;
+            font-size: 28px;
+            cursor: pointer;
+            /* Sombra azul */
+            box-shadow: 0 4px 15px rgba(37, 99, 235, 0.4);
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #chatbot-toggle:hover {
+            transform: scale(1.1);
+            box-shadow: 0 6px 20px rgba(37, 99, 235, 0.6);
+        }
+        #chatbot-window {
+            display: none;
+            position: fixed;
+            bottom: 90px;
+            right: 20px;
+            width: 380px;
+            height: 550px;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+            flex-direction: column;
+            overflow: hidden;
+            animation: slideUp 0.3s ease;
+            z-index: 9999;
+            border: 1px solid rgba(37, 99, 235, 0.1);
+        }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        #chatbot-header {
+            /* Gradiente Azul */
+            background: linear-gradient(135deg, #2563eb 0%, #1e40af 100%);
+            color: white;
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        #chatbot-header h4 {
+            margin: 0;
+            font-size: 1.2rem;
+            font-weight: 600;
+        }
+        #chatbot-close {
+            background: none;
+            border: none;
+            color: white;
+            font-size: 24px;
+            cursor: pointer;
+            padding: 0;
+            width: 30px;
+            height: 30px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            transition: background 0.3s ease;
+        }
+        #chatbot-close:hover { background: rgba(255, 255, 255, 0.2); }
+        #chatbot-messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            background: #f8f9fa;
+        }
+        .message {
+            margin-bottom: 15px;
+            display: flex;
+            animation: fadeIn 0.3s ease;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .message.user { justify-content: flex-end; }
+        .message-content {
+            max-width: 75%;
+            padding: 12px 16px;
+            border-radius: 18px;
+            word-wrap: break-word;
+        }
+        .message.bot .message-content {
+            background: white;
+            color: #333;
+            border-bottom-left-radius: 4px;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+        }
+        .message.user .message-content {
+            /* Azul Primario */
+            background: #2563eb;
+            color: white;
+            border-bottom-right-radius: 4px;
+        }
+        #chatbot-input-container {
+            padding: 15px;
+            background: white;
+            border-top: 1px solid #e0e0e0;
+            display: flex;
+            gap: 10px;
+        }
+        #chatbot-input {
+            flex: 1;
+            border: 2px solid #e0e0e0;
+            border-radius: 25px;
+            padding: 10px 18px;
+            font-size: 14px;
+            outline: none;
+            transition: border-color 0.3s ease;
+        }
+        #chatbot-input:focus { border-color: #2563eb; }
+        #chatbot-send {
+            background: #2563eb; /* Azul */
+            border: none;
+            color: white;
+            width: 45px;
+            height: 45px;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s ease;
+            font-size: 18px;
+        }
+        #chatbot-send:hover { background: #1e40af; transform: scale(1.05); }
+        #chatbot-send:disabled { background: #ccc; cursor: not-allowed; transform: scale(1); }
+        
+        .typing-indicator {
+            display: flex;
+            gap: 4px;
+            padding: 12px 16px;
+            background: white;
+            border-radius: 18px;
+            border-bottom-left-radius: 4px;
+            width: fit-content;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+        }
+        .typing-indicator span {
+            width: 8px;
+            height: 8px;
+            background: #2563eb; /* Azul */
+            border-radius: 50%;
+            animation: bounce 1.4s infinite;
+        }
+        .typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
+        .typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes bounce {
+            0%, 60%, 100% { transform: translateY(0); }
+            30% { transform: translateY(-10px); }
+        }
+        /* Scrollbar personalizado Azul */
+        #chatbot-messages::-webkit-scrollbar { width: 6px; }
+        #chatbot-messages::-webkit-scrollbar-track { background: #f1f1f1; }
+        #chatbot-messages::-webkit-scrollbar-thumb { background: #2563eb; border-radius: 3px; }
+        #chatbot-messages::-webkit-scrollbar-thumb:hover { background: #1e40af; }
+        
+        @media (max-width: 768px) {
+            #chatbot-window {
+                width: calc(100vw - 40px);
+                height: 500px;
+                max-height: calc(100vh - 140px);
+                right: 20px;
+                bottom: 90px;
+            }
+            #chatbot-toggle { width: 55px; height: 55px; font-size: 24px; }
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-gray-50">
+    <div id="app" class="container mx-auto px-4 py-8">
+        <header class="mb-8 text-center">
+            <h1 class="text-3xl md:text-4xl font-bold text-gray-800 mb-2">Sistema de Recepción de Mercancías</h1>
+            <p class="text-gray-600">Escanea productos para actualizar el inventario en tiempo real</p>
+        </header>
+
+        <main class="max-w-5xl mx-auto">
+            <div id="fileHint" class="hint-file">
+            </div>
+
+            <section class="bg-white rounded-xl camera-card p-6 mb-8">
+                <div class="text-center mb-6">
+                    <h2 class="text-2xl font-semibold text-gray-800 mb-2">Escanear Producto</h2>
+                    <p class="text-gray-600">Activa la cámara, coloca el código de barras o QR dentro del marco</p>
+                </div>
+
+                <div class="flex flex-wrap gap-4 mb-6 items-center camera-controls">
+                    <button id="startCameraBtn" class="bg-primary hover:bg-secondary text-white font-semibold py-2 px-4 rounded-lg transition duration-300 flex items-center">
+                        <i class="fas fa-camera mr-2"></i>Abrir Cámara
+                    </button>
+                    <button id="stopCameraBtn" class="bg-danger hover:bg-red-700 text-white font-semibold py-2 px-4 rounded-lg transition duration-300 flex items-center">
+                        <i class="fas fa-stop mr-2"></i>Detener Cámara
+                    </button>
+                    <button id="switchCameraBtn" class="bg-gray-100 hover:bg-gray-200 text-gray-800 font-semibold py-2 px-4 rounded-lg transition duration-300 flex items-center">
+                        <i class="fas fa-exchange-alt mr-2"></i> Cambiar Cámara
+                    </button>
+                    <div class="ml-auto text-sm text-gray-500">Estado cámara: <span id="cameraStatus">detenida</span></div>
+                </div>
+
+                <div class="camera-viewport rounded-lg mb-4 relative">
+                    <video id="video" autoplay muted playsinline></video>
+                    <div class="frame" aria-hidden="true">
+                        <div class="scanner-line"></div>
+                    </div>
+                    <div id="cameraError" class="hidden absolute inset-0 flex flex-col items-center justify-center text-white p-4">
+                        <i class="fas fa-exclamation-triangle text-yellow-400 text-3xl mb-2"></i>
+                        <p id="cameraErrorText">No se puede acceder a la cámara. Por favor verifique permisos o que el sitio use HTTPS.</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                    <div>
+                        <label for="productCode" class="block text-sm font-medium text-gray-700 mb-2">Código del Producto</label>
+                        <input type="text" id="productCode" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent" placeholder="Ingrese o escanee el código" autofocus>
+                    </div>
+
+                    <div>
+                        <label for="productNameInput" class="block text-sm font-medium text-gray-700 mb-2">Nombre del Producto (opcional)</label>
+                        <input type="text" id="productNameInput" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent" placeholder="Si el código es nuevo, ingresa nombre">
+                    </div>
+
+                    <div>
+                        <label for="quantity" class="block text-sm font-medium text-gray-700 mb-2">Cantidad Recibida</label>
+                        <input type="number" id="quantity" min="1" value="1" class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent">
+                    </div>
+                </div>
+
+                <div class="flex gap-4">
+                    <button id="confirmBtn" class="w-full md:w-auto bg-primary hover:bg-secondary text-white font-semibold py-3 px-6 rounded-lg transition duration-300 transform hover:scale-[1.02] shadow-md">
+                        <i class="fas fa-check-circle mr-2"></i>Confirmar Recepción
+                    </button>
+                    <button id="clearBtn" class="w-full md:w-auto bg-gray-100 hover:bg-gray-200 text-gray-800 font-semibold py-3 px-6 rounded-lg transition duration-300 flex items-center">
+                        <i class="fas fa-broom mr-2"></i>Limpiar Campos
+                    </button>
+                    <div id="productInfo" class="hidden ml-auto bg-blue-50 rounded-lg p-3 self-center">
+                        <div class="flex items-start">
+                            <div class="flex-shrink-0">
+                                <i class="fas fa-box text-primary text-2xl"></i>
+                            </div>
+                            <div class="ml-3 text-left">
+                                <h3 class="text-lg font-semibold text-gray-800" id="productName">Nombre del Producto</h3>
+                                <p class="text-gray-600 text-sm">Código: <span id="displayProductCode">-</span></p>
+                                <p class="text-gray-600 text-sm">Stock actual: <span id="currentStock">0</span> unidades</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="bg-white rounded-xl shadow-lg p-6 mb-8">
+                <div class="flex flex-wrap justify-between items-center mb-4">
+                    <h2 class="text-2xl font-semibold text-gray-800">Historial de Recepciones (no repetido)</h2>
+                    <div class="flex gap-3 items-center">
+                        <button id="downloadPdfBtn" class="bg-success hover:bg-green-700 text-white font-semibold py-2 px-4 rounded-lg transition duration-300 flex items-center">
+                            <i class="fas fa-download mr-2"></i>Descargar PDF (productos ingresados)
+                        </button>
+                        <button id="resetBtn" class="bg-warning hover:bg-yellow-600 text-white font-semibold py-2 px-4 rounded-lg transition duration-300 flex items-center">
+                            <i class="fas fa-eraser mr-2"></i>Reset datos
+                        </button>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto mb-4">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Fecha/Hora</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Producto</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Código</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Cantidad</th>
+                            </tr>
+                        </thead>
+                        <tbody id="historyTableBody" class="bg-white divide-y divide-gray-200">
+                        </tbody>
+                    </table>
+                </div>
+
+                <div id="noHistoryMessage" class="text-center py-8 text-gray-500">
+                    <i class="fas fa-inbox text-4xl mb-2"></i>
+                    <p>No hay registros de recepciones aún</p>
+                </div>
+
+                <hr class="my-6"/>
+
+                <h3 class="text-xl font-semibold mb-3">Todos los productos ingresados (sin duplicados)</h3>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Producto</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Código</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Stock</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Total Recibido</th>
+                            </tr>
+                        </thead>
+                        <tbody id="productsListBody" class="bg-white divide-y divide-gray-200">
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="bg-white rounded-xl shadow-lg p-6">
+                <h2 class="text-2xl font-semibold text-gray-800 mb-4">Resumen de Inventario</h2>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="bg-blue-50 rounded-lg p-4 text-center">
+                        <i class="fas fa-boxes text-2xl text-primary mb-2"></i>
+                        <p class="text-2xl font-bold text-gray-800" id="totalProducts">0</p>
+                        <p class="text-gray-600">Productos</p>
+                    </div>
+                    <div class="bg-green-50 rounded-lg p-4 text-center">
+                        <i class="fas fa-plus-circle text-2xl text-success mb-2"></i>
+                        <p class="text-2xl font-bold text-gray-800" id="totalReceived">0</p>
+                        <p class="text-gray-600">Unidades Recibidas</p>
+                    </div>
+                    <div class="bg-purple-50 rounded-lg p-4 text-center">
+                        <i class="fas fa-sync-alt text-2xl text-secondary mb-2"></i>
+                        <p class="text-2xl font-bold text-gray-800" id="lastUpdate">-</p>
+                        <p class="text-gray-600">Última Actualización</p>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <div id="notification" class="fixed bottom-4 right-4 bg-white rounded-lg shadow-xl p-4 border-l-4 border-success z-50 hidden">
+            <div class="flex items-start">
+                <i class="fas fa-check-circle text-success text-xl mt-1"></i>
+                <div class="ml-3">
+                    <p class="font-medium text-gray-900">¡Éxito!</p>
+                    <p class="text-gray-600" id="notificationMessage">Unidades añadidas al inventario</p>
+                </div>
+            </div>
+        </div>
+        
+        <div id="chatbot-container">
+            <button id="chatbot-toggle" aria-label="Abrir chat">
+                <i class="fas fa-robot"></i>
+            </button>
+            
+            <div id="chatbot-window">
+                <div id="chatbot-header">
+                    <h4><i class="fas fa-robot"></i> Asistente de Stock</h4>
+                    <button id="chatbot-close" aria-label="Cerrar chat">×</button>
+                </div>
+                
+                <div id="chatbot-messages">
+                    <div class="message bot">
+                        <div class="message-content">
+                            ¡Hola! Soy tu Asistente de Stock. Estoy conectado a tu inventario actual. ¿En qué puedo ayudarte?
+                        </div>
+                    </div>
+                </div>
+                
+                <div id="chatbot-input-container">
+                    <input type="text" id="chatbot-input" placeholder="Escribe tu mensaje..." autocomplete="off">
+                    <button id="chatbot-send" aria-label="Enviar mensaje">
+                        <i class="fas fa-paper-plane"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // --------------------------------------------------------------------
+        // LÓGICA ORIGINAL DEL INVENTARIO (CAMARAS, TABLAS, ETC.)
+        // --------------------------------------------------------------------
+        const { jsPDF } = window.jspdf;
+        const productsDatabase = {};
+        let receptionHistory = {};
+        let inventoryState = {
+            totalProducts: Object.keys(productsDatabase).length,
+            totalReceived: 0,
+            lastUpdate: null
+        };
+
+        const fileHint = document.getElementById('fileHint');
+        const startCameraBtn = document.getElementById('startCameraBtn');
+        const stopCameraBtn = document.getElementById('stopCameraBtn');
+        const switchCameraBtn = document.getElementById('switchCameraBtn');
+        const video = document.getElementById('video');
+        const cameraError = document.getElementById('cameraError');
+        const cameraErrorText = document.getElementById('cameraErrorText');
+        const cameraStatus = document.getElementById('cameraStatus');
+        const productCodeInput = document.getElementById('productCode');
+        const productNameInput = document.getElementById('productNameInput');
+        const quantityInput = document.getElementById('quantity');
+        const confirmBtn = document.getElementById('confirmBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const productInfo = document.getElementById('productInfo');
+        const productNameEl = document.getElementById('productName');
+        const displayProductCode = document.getElementById('displayProductCode');
+        const currentStock = document.getElementById('currentStock');
+        const notification = document.getElementById('notification');
+        const notificationMessage = document.getElementById('notificationMessage');
+        const totalProductsEl = document.getElementById('totalProducts');
+        const totalReceivedEl = document.getElementById('totalReceived');
+        const lastUpdateEl = document.getElementById('lastUpdate');
+        const historyTableBody = document.getElementById('historyTableBody');
+        const noHistoryMessage = document.getElementById('noHistoryMessage');
+        const productsListBody = document.getElementById('productsListBody');
+        const downloadPdfBtn = document.getElementById('downloadPdfBtn');
+        const resetBtn = document.getElementById('resetBtn');
+
+        // Cámara
+        let stream = null;
+        let scanning = false;
+        let useFacingMode = 'environment';
+        let currentDeviceId = null;
+        let availableVideoDevices = [];
+        let barcodeDetector = null;
+        let zxingReader = null;
+        let jsqrCanvas = null;
+        let jsqrCtx = null;
+        let detectionFrameId = null;
+        const DETECTION_COOLDOWN_MS = 1200;
+        let lastDetected = { value: null, time: 0 };
+
+        function showNotification(message, type='success') {
+            notificationMessage.textContent = message;
+            notification.classList.remove('hidden');
+            setTimeout(() => notification.classList.add('hidden'), 3000);
+        }
+
+        function updateInventorySummary() {
+            inventoryState.totalProducts = Object.keys(productsDatabase).length;
+            totalProductsEl.textContent = inventoryState.totalProducts;
+            totalReceivedEl.textContent = inventoryState.totalReceived;
+            if (inventoryState.lastUpdate) {
+                const now = new Date(inventoryState.lastUpdate);
+                lastUpdateEl.textContent = `${now.toLocaleDateString()} ${now.toLocaleTimeString()}`;
+            } else {
+                lastUpdateEl.textContent = '-';
+            }
+        }
+        function updateHistoryTable() {
+            const keys = Object.keys(receptionHistory);
+            if (keys.length === 0) {
+                noHistoryMessage.classList.remove('hidden');
+                historyTableBody.innerHTML = '';
+            } else {
+                noHistoryMessage.classList.add('hidden');
+                historyTableBody.innerHTML = '';
+                const records = keys.map(k => receptionHistory[k]).sort((a,b) => new Date(b.timestamp) - new Date(a.timestamp));
+                records.forEach(record => {
+                    const row = document.createElement('tr');
+                    row.className = 'hover:bg-gray-50';
+                    row.innerHTML = `
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${record.timestamp}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-medium">${record.productName}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${record.productCode}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">${record.quantity}</td>
+                    `;
+                    historyTableBody.appendChild(row);
+                });
+            }
+        }
+        function updateProductsList() {
+            productsListBody.innerHTML = '';
+            const codes = Object.keys(productsDatabase);
+            const sorted = codes.sort((a,b) => productsDatabase[a].name.localeCompare(productsDatabase[b].name));
+            sorted.forEach(code => {
+                const p = productsDatabase[code];
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${p.name}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${code}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">${p.stock}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">${p.totalReceived || 0}</td>
+                `;
+                productsListBody.appendChild(row);
+            });
+        }
+        function findProduct(code) { return productsDatabase[code] || null; }
+        function handleProductCodeInput() {
+            const code = productCodeInput.value.trim();
+            if (!code) {
+                productInfo.classList.add('hidden');
+                return;
+            }
+            const product = findProduct(code);
+            if (product) {
+                productNameEl.textContent = product.name;
+                displayProductCode.textContent = code;
+                currentStock.textContent = product.stock;
+                productInfo.classList.remove('hidden');
+                productNameInput.value = '';
+            } else {
+                productInfo.classList.add('hidden');
+            }
+        }
+        function confirmReception() {
+            const code = productCodeInput.value.trim();
+            const givenName = productNameInput.value.trim();
+            const quantity = parseInt(quantityInput.value) || 0;
+            if (!code) { showNotification('Por favor ingrese o escanee un código de producto'); return; }
+            if (quantity <= 0) { showNotification('Por favor ingrese una cantidad válida'); return; }
+            let product = findProduct(code);
+            if (!product) {
+                if (!givenName) { showNotification('Producto no encontrado. Ingrese el nombre para crearlo'); return; }
+                productsDatabase[code] = { name: givenName, stock: 0, totalReceived: 0 };
+                product = productsDatabase[code];
+                showNotification(`Producto nuevo "${givenName}" creado`);
+            }
+            product.stock += quantity;
+            product.totalReceived = (product.totalReceived || 0) + quantity;
+            inventoryState.totalReceived += quantity;
+            inventoryState.lastUpdate = new Date().toISOString();
+            const now = new Date();
+            const timestamp = `${now.toLocaleDateString()} ${now.toLocaleTimeString()}`;
+            if (receptionHistory[code]) {
+                receptionHistory[code].quantity += quantity;
+                receptionHistory[code].timestamp = timestamp;
+            } else {
+                receptionHistory[code] = { productName: product.name, productCode: code, quantity: quantity, timestamp: timestamp };
+            }
+            handleProductCodeInput();
+            updateInventorySummary();
+            updateHistoryTable();
+            updateProductsList();
+            showNotification(`${quantity} unidades de ${product.name} añadidas al inventario`);
+            setTimeout(() => {
+                productCodeInput.value = '';
+                productNameInput.value = '';
+                quantityInput.value = '1';
+                productInfo.classList.add('hidden');
+                productCodeInput.focus();
+            }, 700);
+        }
+        function generatePDF() {
+            const codes = Object.keys(productsDatabase);
+            if (codes.length === 0) { showNotification('No hay productos para exportar'); return; }
+            const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+            const title = 'Productos ingresados - Inventario';
+            doc.setFontSize(18); doc.text(title, 40, 50);
+            const date = new Date();
+            doc.setFontSize(11); doc.text(`Generado el: ${date.toLocaleDateString()} ${date.toLocaleTimeString()}`, 40, 70);
+            const body = Object.keys(productsDatabase).map(code => {
+                const p = productsDatabase[code];
+                return [p.name, code, String(p.stock), String(p.totalReceived || 0)];
+            });
+            doc.autoTable({
+                head: [['Producto', 'Código', 'Stock', 'Total Recibido']],
+                body: body,
+                startY: 90,
+                styles: { fontSize: 10 },
+                headStyles: { fillColor: [37,99,235] },
+                margin: { left: 40, right: 40 }
+            });
+            doc.save('productos_ingresados.pdf');
+            showNotification('PDF generado correctamente');
+        }
+        function resetAll() {
+            if (!confirm('¿Seguro que deseas reiniciar TODOS los datos (productos agregados y historial)?')) return;
+            Object.keys(productsDatabase).forEach(k => delete productsDatabase[k]);
+            receptionHistory = {};
+            inventoryState = { totalProducts: 0, totalReceived: 0, lastUpdate: null };
+            updateInventorySummary();
+            updateHistoryTable();
+            updateProductsList();
+            showNotification('Datos reiniciados');
+        }
+        function clearFields() {
+            productCodeInput.value = '';
+            productNameInput.value = '';
+            quantityInput.value = '1';
+            productInfo.classList.add('hidden');
+            productCodeInput.focus();
+        }
+        async function listVideoDevices() {
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                availableVideoDevices = devices.filter(d => d.kind === 'videoinput');
+            } catch (err) {
+                console.warn('No se pudieron enumerar dispositivos', err);
+                availableVideoDevices = [];
+            }
+        }
+        async function initBarcodeDetector() {
+            if ('BarcodeDetector' in window) {
+                try {
+                    const supported = await BarcodeDetector.getSupportedFormats();
+                    const wanted = ['qr_code','ean_13','ean_8','upc_e','upc_a','code_128','code_39','itf'];
+                    const formats = wanted.filter(f => supported.includes(f));
+                    barcodeDetector = new BarcodeDetector({ formats: formats.length ? formats : supported });
+                } catch (err) {
+                    console.warn('Error iniciando BarcodeDetector', err);
+                    barcodeDetector = null;
+                }
+            } else {
+                barcodeDetector = null;
+            }
+        }
+        async function startDetection() {
+            if (barcodeDetector) {
+                startBarcodeDetectorLoop();
+                return;
+            }
+            if (window.ZXing && ZXing.BrowserMultiFormatReader) {
+                startZXingReader();
+                return;
+            }
+            startJsQRLoop();
+        }
+        async function startBarcodeDetectorLoop() {
+            cameraError.classList.add('hidden');
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            async function detectFrame() {
+                if (!scanning || video.readyState < 2) { detectionFrameId = requestAnimationFrame(detectFrame); return; }
+                const vw = video.videoWidth, vh = video.videoHeight;
+                if (!vw || !vh) { detectionFrameId = requestAnimationFrame(detectFrame); return; }
+                const scale = Math.max(1, Math.floor(Math.max(vw / 640, vh / 480)));
+                canvas.width = Math.floor(vw / scale);
+                canvas.height = Math.floor(vh / scale);
+                try {
+                    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                    let bitmap;
+                    try { bitmap = await createImageBitmap(canvas); } catch(e) { bitmap = null; }
+                    const toDetect = bitmap || canvas;
+                    let barcodes = [];
+                    try { barcodes = await barcodeDetector.detect(toDetect); } catch(e) { barcodes = []; }
+                    if (bitmap) bitmap.close();
+                    if (barcodes && barcodes.length) {
+                        const code = barcodes[0].rawValue || barcodes[0].raw || '';
+                        handleDetectedCode(code);
+                    }
+                } catch (err) {
+                    console.warn('Error en BarcodeDetector loop:', err);
+                }
+                detectionFrameId = requestAnimationFrame(detectFrame);
+            }
+            detectionFrameId = requestAnimationFrame(detectFrame);
+        }
+        function startZXingReader() {
+            cameraError.classList.add('hidden');
+            try {
+                zxingReader = new ZXing.BrowserMultiFormatReader();
+                const deviceId = currentDeviceId || (availableVideoDevices.length ? availableVideoDevices[0].deviceId : undefined);
+                zxingReader.decodeFromVideoDevice(deviceId || null, video, (result, err) => {
+                    if (result) {
+                        handleDetectedCode(result.getText());
+                    } else if (err && !(err instanceof ZXing.NotFoundException)) {
+                        console.warn('ZXing error:', err);
+                    }
+                });
+            } catch (e) {
+                console.warn('ZXing init error:', e);
+                startJsQRLoop();
+            }
+        }
+        function startJsQRLoop() {
+            cameraErrorText.textContent = 'Escaneo QR automático activo (fallback). Si no detecta, prueba con Chrome/ZXing o usando HTTPS.';
+            cameraError.classList.remove('hidden');
+            if (!jsqrCanvas) {
+                jsqrCanvas = document.createElement('canvas');
+                jsqrCtx = jsqrCanvas.getContext('2d');
+            }
+            function loop() {
+                if (!scanning || video.readyState < 2) { detectionFrameId = requestAnimationFrame(loop); return; }
+                const vw = video.videoWidth, vh = video.videoHeight;
+                if (!vw || !vh) { detectionFrameId = requestAnimationFrame(loop); return; }
+                const scale = Math.max(1, Math.floor(Math.max(vw / 640, vh / 480)));
+                jsqrCanvas.width = Math.floor(vw / scale);
+                jsqrCanvas.height = Math.floor(vh / scale);
+                jsqrCtx.drawImage(video, 0, 0, jsqrCanvas.width, jsqrCanvas.height);
+                const imageData = jsqrCtx.getImageData(0, 0, jsqrCanvas.width, jsqrCanvas.height);
+                const qr = jsQR(imageData.data, imageData.width, imageData.height);
+                if (qr && qr.data) handleDetectedCode(qr.data);
+                detectionFrameId = requestAnimationFrame(loop);
+            }
+            detectionFrameId = requestAnimationFrame(loop);
+        }
+        function handleDetectedCode(code) {
+            if (!code) return;
+            const now = Date.now();
+            if (lastDetected.value === code && (now - lastDetected.time) < DETECTION_COOLDOWN_MS) return;
+            lastDetected = { value: code, time: now };
+            productCodeInput.value = code;
+            handleProductCodeInput();
+            showNotification('Código detectado automáticamente. Revísalo y presiona Confirmar.');
+            confirmBtn.focus();
+        }
+        async function startCamera() {
+            try {
+                if (location.protocol === 'file:') fileHint.classList.add('visible'); else fileHint.classList.remove('visible');
+                await listVideoDevices();
+                await initBarcodeDetector();
+                const constraints = { video: {} };
+                if (currentDeviceId) constraints.video.deviceId = { exact: currentDeviceId };
+                else constraints.video.facingMode = { ideal: useFacingMode }, constraints.video.width = { ideal: 1280 }, constraints.video.height = { ideal: 720 };
+                stream = await navigator.mediaDevices.getUserMedia(constraints);
+                video.srcObject = stream;
+                await video.play().catch(()=>{});
+                cameraError.classList.add('hidden');
+                scanning = true;
+                cameraStatus.textContent = 'activa';
+                cameraStatus.classList.remove('text-red-500');
+                cameraStatus.classList.add('text-green-600');
+                if (!currentDeviceId && availableVideoDevices.length > 0) currentDeviceId = availableVideoDevices[0].deviceId;
+                startDetection();
+            } catch (err) {
+                console.error('Error al iniciar cámara:', err);
+                cameraError.classList.remove('hidden');
+                cameraErrorText.textContent = 'No se pudo acceder a la cámara. Verifique permisos o que el sitio use HTTPS / localhost.';
+                showNotification('No se pudo acceder a la cámara. Verifique permisos o que el sitio use HTTPS.');
+                cameraStatus.textContent = 'error';
+                cameraStatus.classList.remove('text-green-600');
+                cameraStatus.classList.add('text-red-500');
+            }
+        }
+        function stopCamera() {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                stream = null;
+            }
+            scanning = false;
+            cameraStatus.textContent = 'detenida';
+            cameraStatus.classList.remove('text-green-600');
+            cameraStatus.classList.add('text-gray-500');
+            if (detectionFrameId) { cancelAnimationFrame(detectionFrameId); detectionFrameId = null; }
+            if (zxingReader) {
+                try { zxingReader.reset(); } catch(e) { /* ignore */ }
+                zxingReader = null;
+            }
+        }
+        async function switchCamera() {
+            await listVideoDevices();
+            if (availableVideoDevices.length <= 1) {
+                useFacingMode = (useFacingMode === 'environment') ? 'user' : 'environment';
+            } else {
+                const idx = availableVideoDevices.findIndex(d => d.deviceId === currentDeviceId);
+                const next = (idx + 1) % availableVideoDevices.length;
+                currentDeviceId = availableVideoDevices[next].deviceId;
+            }
+            stopCamera();
+            setTimeout(startCamera, 300);
+        }
+        startCameraBtn.addEventListener('click', startCamera);
+        stopCameraBtn.addEventListener('click', stopCamera);
+        switchCameraBtn.addEventListener('click', switchCamera);
+        productCodeInput.addEventListener('input', handleProductCodeInput);
+        productCodeInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') handleProductCodeInput(); });
+        productNameInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') confirmReception(); });
+        quantityInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') confirmReception(); });
+        confirmBtn.addEventListener('click', confirmReception);
+        clearBtn.addEventListener('click', clearFields);
+        downloadPdfBtn.addEventListener('click', generatePDF);
+        resetBtn.addEventListener('click', resetAll);
+        document.addEventListener('DOMContentLoaded', () => {
+            updateInventorySummary();
+            updateHistoryTable();
+            updateProductsList();
+            productCodeInput.focus();
+            if (location.protocol === 'file:') fileHint.classList.add('visible');
+        });
+        window.addEventListener('beforeunload', () => { stopCamera(); });
+
+        // --------------------------------------------------------------------
+        // LÓGICA DEL CHATBOT (INTEGRADA)
+        // --------------------------------------------------------------------
+        
+        const chatbotToggle = document.getElementById('chatbot-toggle');
+        const chatbotWindow = document.getElementById('chatbot-window');
+        const chatbotClose = document.getElementById('chatbot-close');
+        const chatbotInput = document.getElementById('chatbot-input');
+        const chatbotSend = document.getElementById('chatbot-send');
+        const chatbotMessages = document.getElementById('chatbot-messages');
+        
+        // Definimos el historial. 
+        // Nota: Se rellenará con la información del inventario antes de cada envío.
+        let conversationHistory = [
+            {
+                role: "system",
+                content: `Eres 'Asistente de Stock', un asistente virtual inteligente y útil. Tu objetivo es ayudar al usuario respondiendo sus preguntas de manera clara, precisa y amigable sobre el inventario. Puedes responder sobre cualquier tema que el usuario te consulte. Utiliza un tono conversacional, profesional y empático. Responde SIEMPRE en español.`
+            }
+        ];
+
+        // Toggle chatbot window
+        chatbotToggle.addEventListener('click', () => {
+            chatbotWindow.style.display = chatbotWindow.style.display === 'flex' ? 'none' : 'flex';
+            if (chatbotWindow.style.display === 'flex') {
+                chatbotInput.focus();
+            }
+        });
+        chatbotClose.addEventListener('click', () => {
+            chatbotWindow.style.display = 'none';
+        });
+
+        // Send message events
+        chatbotSend.addEventListener('click', sendMessage);
+        chatbotInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+
+        function addMessage(content, isUser = false) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${isUser ? 'user' : 'bot'}`;
+            
+            const messageContent = document.createElement('div');
+            messageContent.className = 'message-content';
+            messageContent.textContent = content;
+            
+            messageDiv.appendChild(messageContent);
+            chatbotMessages.appendChild(messageDiv);
+            
+            // Scroll to bottom
+            chatbotMessages.scrollTop = chatbotMessages.scrollHeight;
+        }
+
+        function showTypingIndicator() {
+            const typingDiv = document.createElement('div');
+            typingDiv.className = 'message bot';
+            typingDiv.id = 'typing-indicator';
+            
+            const indicator = document.createElement('div');
+            indicator.className = 'typing-indicator';
+            indicator.innerHTML = '<span></span><span></span><span></span>';
+            
+            typingDiv.appendChild(indicator);
+            chatbotMessages.appendChild(typingDiv);
+            chatbotMessages.scrollTop = chatbotMessages.scrollHeight;
+        }
+
+        function removeTypingIndicator() {
+            const typingIndicator = document.getElementById('typing-indicator');
+            if (typingIndicator) {
+                typingIndicator.remove();
+            }
+        }
+
+        async function sendMessage() {
+            const message = chatbotInput.value.trim();
+            if (!message) return;
+
+            // Deshabilitar input
+            chatbotInput.disabled = true;
+            chatbotSend.disabled = true;
+
+            // Agregar mensaje usuario
+            addMessage(message, true);
+            chatbotInput.value = '';
+
+            // Preparar contexto actual del inventario
+            const currentInventoryData = JSON.stringify(productsDatabase);
+            const contextSystemMessage = {
+                role: "system",
+                content: `IMPORTANTE: Aquí tienes el estado actual del inventario en formato JSON. Úsalo para responder preguntas sobre stock: ${currentInventoryData}. Si el JSON está vacío, di que no hay productos escaneados aún.`
+            };
+
+            // Añadir contexto temporalmente al historial para este envío
+            // (Normalmente añadimos el mensaje del usuario, pero inyectamos el contexto antes)
+            let messagesToSend = [...conversationHistory];
+            messagesToSend.push(contextSystemMessage);
+            messagesToSend.push({
+                role: "user",
+                content: message
+            });
+
+            // Mostrar indicador
+            showTypingIndicator();
+
+            try {
+                const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        // TU LLAVE API ESPECIFICA
+                        'Authorization': 'Bearer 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',
+                        'HTTP-Referer': window.location.origin,
+                        'X-Title': 'Sistema de Recepción - Asistente'
+                    },
+                    body: JSON.stringify({
+                        model: 'meta-llama/llama-3.2-3b-instruct:free',
+                        messages: messagesToSend,
+                        temperature: 0.7,
+                        max_tokens: 1000
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error('Error en la respuesta de la API');
+                }
+
+                const data = await response.json();
+                const botResponse = data.choices[0].message.content;
+
+                // Actualizar historial persistente (sin el mensaje de contexto JSON gigante para ahorrar tokens después)
+                conversationHistory.push({ role: "user", content: message });
+                conversationHistory.push({ role: "assistant", content: botResponse });
+
+                removeTypingIndicator();
+                addMessage(botResponse);
+                trimConversationHistory();
+
+            } catch (error) {
+                console.error('Error:', error);
+                removeTypingIndicator();
+                addMessage('Lo siento, hubo un error al procesar tu mensaje. Por favor, intenta de nuevo.');
+            } finally {
+                chatbotInput.disabled = false;
+                chatbotSend.disabled = false;
+                chatbotInput.focus();
+            }
+        }
+
+        function trimConversationHistory() {
+            if (conversationHistory.length > 21) { 
+                conversationHistory = [
+                    conversationHistory[0], 
+                    ...conversationHistory.slice(-20)
+                ];
+            }
+        }
+    </script>
+</body>
+</html>
